@@ -1,0 +1,1199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920" />
+<title>LabTrace 科研管理平台 · MVP 演示后台</title>
+
+<!-- Tailwind CSS v3 CDN（无本地依赖，浏览器直接打开） -->
+<script src="https://cdn.tailwindcss.com"></script>
+<!-- Lucide 图标 CDN -->
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+
+<!-- ============ Tailwind 自定义主题：企业极简科研后台 ============ -->
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          primary:  '#165DFF',   // 主色
+          primaryl: '#E8F0FF',   // 主色浅底
+          bg:       '#F5F7FA',   // 辅助灰背景
+          main:     '#1D2129',   // 主文字
+          sub:      '#4E5969',   // 次级文字
+          line:     '#E5E6EB',   // 边框线
+          danger:   '#F53F3F',   // 预警红
+          warn:     '#FF7D00',   // 预警橙
+          ok:       '#00B42A',   // 正常绿
+        },
+        borderRadius: { DEFAULT: '8px' },
+        boxShadow: {
+          card: '0 1px 3px rgba(0,0,0,0.06)',
+          pop:  '0 4px 16px rgba(0,0,0,0.08)',
+        }
+      }
+    }
+  }
+</script>
+
+<style>
+  /* 轻量化滚动条 */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #c9cdd4; border-radius: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  /* 弹窗淡入（非闪烁，仅一次渐显） */
+  .fade-in { animation: fade .18s ease-out; }
+  @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+  .toast { transition: opacity .25s ease; }
+</style>
+</head>
+
+<body class="bg-bg text-main" style="min-width:1280px;">
+
+<!-- ============ 根容器：登录页 / 应用框架 由 JS 切换 ============ -->
+<div id="root"></div>
+
+<!-- ============ 弹窗挂载点 ============ -->
+<div id="modal-root"></div>
+
+<!-- ============ 轻提示 Toast ============ -->
+<div id="toast-root" class="fixed top-6 left-1/2 -translate-x-1/2 z-[200] hidden">
+  <div class="toast bg-main text-white text-sm px-4 py-2 rounded shadow-pop flex items-center gap-2"></div>
+</div>
+
+<script>
+/* =========================================================================
+ *  LabTrace 科研管理平台 MVP 演示后台
+ *  纯静态前端原型 · 全部交互为模拟 · 无真实接口 / 无数据库
+ *  技术栈：原生 HTML + Tailwind CSS v3 + Lucide 图标 + 原生 JS
+ * ========================================================================= */
+
+/* ----------------------- 1. 角色定义 ----------------------- */
+const ROLES = {
+  admin:      { key:'admin',      name:'科研管理员', tag:'平台最高权限',  color:'#165DFF' },
+  researcher: { key:'researcher', name:'科研人员',   tag:'项目负责人',    color:'#00B42A' },
+  finance:    { key:'finance',    name:'财务',       tag:'经费管控',      color:'#FF7D00' },
+  leader:     { key:'leader',     name:'领导',       tag:'全局决策',      color:'#722ED1' },
+};
+
+/* ----------------------- 2. 全局状态 ----------------------- */
+const state = {
+  role: null,        // 当前登录角色 key
+  page: 'home',      // 当前主页面
+  pages: {},         // 各列表页分页状态 { projects:1, ledger:1, ... }
+};
+
+/* ----------------------- 3. 模拟假数据 ----------------------- */
+// 项目流程数据（含审批节点 + 操作日志）
+const projects = [
+  { code:'KX-2025-001', name:'基于深度学习的蛋白质结构预测研究', pi:'张伟', dept:'生物信息研究中心', type:'国家自然科学基金',
+    status:'进行中', budget:1200000, spent:780000, progress:65,
+    nodes:[
+      {name:'立项申请', status:'done',   time:'2025-01-10', op:'张伟'},
+      {name:'伦理审查', status:'done',   time:'2025-02-20', op:'伦理委员会'},
+      {name:'中期检查', status:'active', time:'2025-06-15', op:'科研处'},
+      {name:'结题验收', status:'pending',time:'—',          op:'—'},
+    ],
+    logs:[
+      {time:'2025-06-15 09:20', user:'科研处-李娜', act:'提交中期检查', note:'材料齐全，进入审查'},
+      {time:'2025-02-20 14:00', user:'伦理委员会',  act:'伦理审查通过', note:'符合规范'},
+      {time:'2025-01-10 10:00', user:'张伟',        act:'立项申请提交', note:'预算120万'},
+    ]},
+  { code:'KX-2025-002', name:'城市碳排放实时监测与可视化系统', pi:'王芳', dept:'环境工程研究所', type:'省部级重点',
+    status:'待审批', budget:860000, spent:0, progress:5,
+    nodes:[
+      {name:'立项申请', status:'active', time:'2025-07-01', op:'王芳'},
+      {name:'伦理审查', status:'pending',time:'—',          op:'—'},
+      {name:'中期检查', status:'pending',time:'—',          op:'—'},
+      {name:'结题验收', status:'pending',time:'—',          op:'—'},
+    ],
+    logs:[
+      {time:'2025-07-01 11:30', user:'王芳', act:'立项申请提交', note:'等待科研处审批'},
+    ]},
+  { code:'KX-2025-003', name:'新型储能材料电化学性能优化', pi:'张伟', dept:'材料科学学院', type:'横向课题',
+    status:'进行中', budget:540000, spent:510000, progress:88,
+    nodes:[
+      {name:'立项申请', status:'done', time:'2024-09-01', op:'张伟'},
+      {name:'伦理审查', status:'done', time:'2024-10-10', op:'伦理委员会'},
+      {name:'中期检查', status:'done', time:'2025-03-12', op:'科研处'},
+      {name:'结题验收', status:'active',time:'2025-07-20', op:'科研处'},
+    ],
+    logs:[
+      {time:'2025-07-20 15:00', user:'科研处-李娜', act:'发起结题验收', note:'经费使用接近上限'},
+      {time:'2025-03-12 10:00', user:'科研处-李娜', act:'中期检查通过', note:'进度正常'},
+    ]},
+  { code:'KX-2024-018', name:'脑机接口信号解码算法研究', pi:'陈强', dept:'人工智能实验室', type:'国家自然科学基金',
+    status:'已结题', budget:2000000, spent:1980000, progress:100,
+    nodes:[
+      {name:'立项申请', status:'done', time:'2024-01-05', op:'陈强'},
+      {name:'伦理审查', status:'done', time:'2024-02-15', op:'伦理委员会'},
+      {name:'中期检查', status:'done', time:'2024-08-20', op:'科研处'},
+      {name:'结题验收', status:'done', time:'2025-01-30', op:'验收组'},
+    ],
+    logs:[
+      {time:'2025-01-30 16:00', user:'验收组', act:'结题验收通过', note:'成果达标'},
+    ]},
+  { code:'KX-2025-004', name:'抗肿瘤靶向药物递送系统开发', pi:'刘洋', dept:'药学院', type:'省部级重点',
+    status:'进行中', budget:1500000, spent:1620000, progress:70,  // 超支
+    nodes:[
+      {name:'立项申请', status:'done', time:'2025-02-01', op:'刘洋'},
+      {name:'伦理审查', status:'done', time:'2025-03-10', op:'伦理委员会'},
+      {name:'中期检查', status:'active',time:'2025-07-05', op:'科研处'},
+      {name:'结题验收', status:'pending',time:'—',          op:'—'},
+    ],
+    logs:[
+      {time:'2025-07-05 09:00', user:'科研处-李娜', act:'中期检查', note:'⚠ 经费已超支12万'},
+    ]},
+  { code:'KX-2024-021', name:'高通量基因测序数据分析平台', pi:'赵敏', dept:'生物信息研究中心', type:'横向课题',
+    status:'已驳回', budget:700000, spent:0, progress:0,
+    nodes:[
+      {name:'立项申请', status:'reject', time:'2024-11-12', op:'赵敏'},
+      {name:'伦理审查', status:'pending',time:'—',          op:'—'},
+      {name:'中期检查', status:'pending',time:'—',          op:'—'},
+      {name:'结题验收', status:'pending',time:'—',          op:'—'},
+    ],
+    logs:[
+      {time:'2024-11-20 14:00', user:'科研处-李娜', act:'立项驳回', note:'预算依据不足，退回修改'},
+    ]},
+  { code:'KX-2025-005', name:'智能电网负荷预测模型', pi:'王芳', dept:'电气工程学院', type:'国家自然科学基金',
+    status:'进行中', budget:980000, spent:210000, progress:30,
+    nodes:[
+      {name:'立项申请', status:'done', time:'2025-03-01', op:'王芳'},
+      {name:'伦理审查', status:'done', time:'2025-04-05', op:'伦理委员会'},
+      {name:'中期检查', status:'pending',time:'—',          op:'—'},
+      {name:'结题验收', status:'pending',time:'—',          op:'—'},
+    ],
+    logs:[ {time:'2025-04-05 10:00', user:'伦理委员会', act:'伦理审查通过', note:'无伦理风险'} ]},
+  { code:'KX-2025-006', name:'海洋微塑料污染溯源研究', pi:'陈强', dept:'环境工程研究所', type:'省部级重点',
+    status:'进行中', budget:640000, spent:600000, progress:82,  // 接近上限
+    nodes:[
+      {name:'立项申请', status:'done', time:'2025-01-20', op:'陈强'},
+      {name:'伦理审查', status:'done', time:'2025-02-25', op:'伦理委员会'},
+      {name:'中期检查', status:'done', time:'2025-06-10', op:'科研处'},
+      {name:'结题验收', status:'active',time:'2025-07-25', op:'科研处'},
+    ],
+    logs:[ {time:'2025-06-10 11:00', user:'科研处-李娜', act:'中期检查通过', note:'剩余经费偏低'} ]},
+];
+
+// 权限人员数据（含离职冻结）
+const users = [
+  { name:'张伟',  role:'科研人员', dept:'生物信息研究中心', projects:['KX-2025-001','KX-2025-003'], status:'在职' },
+  { name:'王芳',  role:'科研人员', dept:'环境工程研究所',   projects:['KX-2025-002','KX-2025-005'], status:'在职' },
+  { name:'刘洋',  role:'科研人员', dept:'药学院',           projects:['KX-2025-004'],             status:'在职' },
+  { name:'陈强',  role:'科研人员', dept:'人工智能实验室',   projects:['KX-2024-018','KX-2025-006'],status:'在职' },
+  { name:'赵敏',  role:'科研人员', dept:'生物信息研究中心', projects:['KX-2024-021'],             status:'冻结' }, // 已离职冻结
+  { name:'李娜',  role:'科研管理员', dept:'科研处',         projects:['全部项目'],                 status:'在职' },
+  { name:'孙莉',  role:'财务',     dept:'财务处',           projects:['全部经费'],                 status:'在职' },
+  { name:'周涛',  role:'领导',     dept:'校学术委员会',     projects:['全局查看'],                 status:'在职' },
+];
+
+// 文件资源库（按项目分类文件夹 + 版本历史）
+const fileFolders = [
+  { project:'KX-2025-001', files:[
+    { id:'f1', name:'立项申请书-v1.docx', size:'2.3MB', owner:'张伟', time:'2025-01-10',
+      versions:[ {v:'v3', time:'2025-06-15', owner:'张伟', note:'补充中期数据'},
+                 {v:'v2', time:'2025-03-01', owner:'张伟', note:'修改预算表'},
+                 {v:'v1', time:'2025-01-10', owner:'张伟', note:'初版'} ] },
+    { id:'f2', name:'中期检查报告.pdf', size:'5.1MB', owner:'张伟', time:'2025-06-15',
+      versions:[ {v:'v1', time:'2025-06-15', owner:'张伟', note:'初版'} ] },
+    { id:'f3', name:'实验原始数据.xlsx', size:'12MB', owner:'张伟', time:'2025-06-20',
+      versions:[ {v:'v2', time:'2025-06-20', owner:'张伟', note:'补全6月数据'},
+                 {v:'v1', time:'2025-05-01', owner:'张伟', note:'初版'} ] },
+  ]},
+  { project:'KX-2025-004', files:[
+    { id:'f4', name:'经费支出明细表.xlsx', size:'880KB', owner:'刘洋', time:'2025-07-05',
+      versions:[ {v:'v4', time:'2025-07-05', owner:'刘洋', note:'超支说明'},
+                 {v:'v3', time:'2025-06-01', owner:'刘洋', note:'更新'},
+                 {v:'v2', time:'2025-04-01', owner:'刘洋', note:'更新'},
+                 {v:'v1', time:'2025-03-01', owner:'刘洋', note:'初版'} ] },
+    { id:'f5', name:'伦理审查材料.pdf', size:'1.2MB', owner:'刘洋', time:'2025-03-10',
+      versions:[ {v:'v1', time:'2025-03-10', owner:'刘洋', note:'初版'} ] },
+  ]},
+  { project:'KX-2025-002', files:[
+    { id:'f6', name:'立项申请书-v1.docx', size:'1.8MB', owner:'王芳', time:'2025-07-01',
+      versions:[ {v:'v1', time:'2025-07-01', owner:'王芳', note:'初版'} ] },
+  ]},
+];
+
+// 经费操作审计日志
+const fundLogs = [
+  { time:'2025-07-05 09:30', code:'KX-2025-004', item:'设备采购-质谱仪', type:'支出', amount:320000, operator:'刘洋', approver:'孙莉', note:'超预算说明已附' },
+  { time:'2025-07-01 14:00', code:'KX-2025-002', item:'立项预算录入',   type:'预算', amount:860000, operator:'王芳', approver:'李娜', note:'省部级重点' },
+  { time:'2025-06-20 10:15', code:'KX-2025-001', item:'材料费报销',     type:'支出', amount:45000,  operator:'张伟', approver:'孙莉', note:'常规报销' },
+  { time:'2025-06-15 16:40', code:'KX-2025-001', item:'差旅费报销',     type:'支出', amount:18000,  operator:'张伟', approver:'孙莉', note:'学术会议' },
+  { time:'2025-06-10 11:00', code:'KX-2025-006', item:'测试化验费',     type:'支出', amount:90000,  operator:'陈强', approver:'孙莉', note:'—' },
+  { time:'2025-05-28 09:00', code:'KX-2024-018', item:'结题尾款',       type:'支出', amount:120000, operator:'陈强', approver:'孙莉', note:'验收后支付' },
+  { time:'2025-05-12 15:20', code:'KX-2025-003', item:'劳务费',         type:'支出', amount:60000,  operator:'张伟', approver:'孙莉', note:'研究生助研' },
+  { time:'2025-04-05 10:00', code:'KX-2025-005', item:'立项预算录入',   type:'预算', amount:980000, operator:'王芳', approver:'李娜', note:'国家自然科学基金' },
+];
+
+// 科研人员个人成果归集
+const achievements = [
+  { code:'KX-2025-001', title:'蛋白质结构预测模型 ProteinNet-X', type:'论文', level:'SCI一区', author:'张伟', time:'2025-05-20' },
+  { code:'KX-2025-001', title:'一种深度学习蛋白折叠预测方法',     type:'专利', level:'发明专利', author:'张伟', time:'2025-04-10' },
+  { code:'KX-2025-003', title:'高比能储能材料制备工艺',           type:'专利', level:'发明专利', author:'张伟', time:'2025-03-15' },
+  { code:'KX-2025-005', title:'电网负荷预测算法研究',             type:'论文', level:'EI',      author:'王芳', time:'2025-06-01' },
+];
+
+// 财务待对账单据
+const reconcile = [
+  { no:'DZ-2025-0731', code:'KX-2025-004', item:'质谱仪采购', amount:320000, submit:'刘洋', time:'2025-07-05', status:'待对账' },
+  { no:'DZ-2025-0730', code:'KX-2025-001', item:'材料费报销', amount:45000,  submit:'张伟', time:'2025-06-20', status:'待对账' },
+  { no:'DZ-2025-0729', code:'KX-2025-006', item:'测试化验费', amount:90000,  submit:'陈强', time:'2025-06-10', status:'已对账' },
+  { no:'DZ-2025-0728', code:'KX-2024-018', item:'结题尾款',   amount:120000, submit:'陈强', time:'2025-05-28', status:'已对账' },
+];
+
+/* ----------------------- 4. 工具函数 ----------------------- */
+const $ = (s, el=document) => el.querySelector(s);
+const fmt = n => '¥' + Number(n).toLocaleString('zh-CN');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// 状态徽章样式
+function statusBadge(s){
+  const m = {
+    '进行中':'bg-primaryl text-primary',
+    '待审批':'bg-orange-50 text-warn',
+    '已结题':'bg-green-50 text-ok',
+    '已驳回':'bg-red-50 text-danger',
+    '在职':'bg-green-50 text-ok',
+    '冻结':'bg-red-50 text-danger',
+    '待对账':'bg-orange-50 text-warn',
+    '已对账':'bg-green-50 text-ok',
+    '预算':'bg-primaryl text-primary',
+    '支出':'bg-red-50 text-danger',
+  };
+  return `<span class="px-2 py-0.5 rounded text-xs font-medium ${m[s]||'bg-gray-100 text-sub'}">${s}</span>`;
+}
+
+// 弹窗
+function openModal(html){
+  $('#modal-root').innerHTML = `
+    <div class="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 fade-in" onclick="if(event.target===this)closeModal()">
+      <div class="bg-white rounded shadow-pop w-[520px] max-h-[88vh] overflow-auto">${html}</div>
+    </div>`;
+}
+function closeModal(){ $('#modal-root').innerHTML = ''; }
+
+// 轻提示
+let toastTimer;
+function toast(msg){
+  const t = $('#toast-root');
+  $('.toast', t).textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=> t.classList.add('hidden'), 1800);
+}
+
+// 通用分页渲染（模拟）
+function paginate(arr, page, size=5){
+  const pages = Math.max(1, Math.ceil(arr.length / size));
+  page = Math.min(Math.max(1, page), pages);
+  return { items: arr.slice((page-1)*size, page*size), page, pages };
+}
+function pagerHtml(key, page, pages){
+  return `<div class="flex items-center justify-between px-4 py-3 text-sm text-sub">
+    <span>共 ${pages} 页</span>
+    <div class="flex items-center gap-1">
+      <button ${page<=1?'disabled':''} data-action="page-prev" data-key="${key}" class="px-2 py-1 rounded border border-line hover:bg-bg ${page<=1?'opacity-40 cursor-not-allowed':'cursor-pointer'}">上一页</button>
+      <span class="px-2">第 ${page} / ${pages} 页</span>
+      <button ${page>=pages?'disabled':''} data-action="page-next" data-key="${key}" class="px-2 py-1 rounded border border-line hover:bg-bg ${page>=pages?'opacity-40 cursor-not-allowed':'cursor-pointer'}">下一页</button>
+    </div></div>`;
+}
+
+/* ----------------------- 5. 侧边栏菜单配置（按角色隐藏无权限菜单） ----------------------- */
+const MENUS = {
+  admin: [
+    { page:'home',             label:'首页工作台',   icon:'layout-dashboard' },
+    { page:'projects',         label:'项目流程管理', icon:'folder-kanban' },
+    { page:'files',            label:'文件资源库',   icon:'folder' },
+    { page:'users',            label:'权限人员管理', icon:'users' },
+    { group:'经费管控' },
+    { page:'fund-ledger',      label:'经费台账',     icon:'wallet' },
+    { page:'fund-audit',       label:'经费审计日志', icon:'file-text' },
+    { page:'fund-risk',        label:'经费风险预警', icon:'alert-triangle' },
+    { group:'专属视图' },
+    { page:'admin-ledger',     label:'全局科研台账', icon:'database' },
+  ],
+  researcher: [
+    { page:'home',             label:'首页工作台',   icon:'layout-dashboard' },
+    { page:'projects',         label:'项目流程管理', icon:'folder-kanban' },
+    { page:'files',            label:'文件资源库',   icon:'folder' },
+    { group:'专属视图' },
+    { page:'my-achievements',  label:'个人成果归集', icon:'award' },
+  ],
+  finance: [
+    { page:'home',             label:'首页工作台',   icon:'layout-dashboard' },
+    { page:'projects',         label:'项目流程管理', icon:'folder-kanban' },
+    { page:'files',            label:'文件资源库',   icon:'folder' },
+    { group:'经费管控' },
+    { page:'fund-ledger',      label:'经费台账',     icon:'wallet' },
+    { page:'fund-audit',       label:'经费审计日志', icon:'file-text' },
+    { page:'fund-risk',        label:'经费风险预警', icon:'alert-triangle' },
+    { group:'专属视图' },
+    { page:'finance-reconcile',label:'对账明细',     icon:'scale' },
+  ],
+  leader: [
+    { page:'home',             label:'首页工作台',   icon:'layout-dashboard' },
+    { page:'projects',         label:'项目流程管理', icon:'folder-kanban' },
+    { page:'files',            label:'文件资源库',   icon:'folder' },
+    { group:'经费管控' },
+    { page:'fund-ledger',      label:'经费台账',     icon:'wallet' },
+    { page:'fund-audit',       label:'经费审计日志', icon:'file-text' },
+    { page:'fund-risk',        label:'经费风险预警', icon:'alert-triangle' },
+    { group:'专属视图' },
+    { page:'leader-report',    label:'全局汇总报表', icon:'bar-chart-3' },
+  ],
+};
+
+/* ----------------------- 6. 登录页 ----------------------- */
+function renderLogin(){
+  const roleCards = Object.values(ROLES).map(r => `
+    <button data-action="login" data-role="${r.key}"
+      class="group w-[260px] bg-white rounded p-6 text-left shadow-card hover:shadow-pop hover:-translate-y-0.5 transition border border-line hover:border-primary">
+      <div class="w-12 h-12 rounded flex items-center justify-center mb-4" style="background:${r.color}1a;color:${r.color}">
+        <i data-lucide="${r.key==='admin'?'shield':r.key==='researcher'?'flask-conical':r.key==='finance'?'calculator':'crown'}" class="w-6 h-6"></i>
+      </div>
+      <div class="text-lg font-semibold">${r.name}</div>
+      <div class="text-sm text-sub mt-1">${r.tag}</div>
+      <div class="text-xs text-primary mt-4 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">进入系统 <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></div>
+    </button>`).join('');
+
+  $('#root').innerHTML = `
+  <div class="min-h-screen flex flex-col items-center justify-center bg-bg px-10">
+    <div class="text-center mb-10">
+      <div class="flex items-center justify-center gap-2 mb-3">
+        <div class="w-10 h-10 rounded bg-primary flex items-center justify-center text-white"><i data-lucide="microscope" class="w-6 h-6"></i></div>
+        <span class="text-2xl font-bold">LabTrace 科研管理平台</span>
+      </div>
+      <p class="text-sub">MVP 演示后台 · 请选择角色登录（演示环境，无真实接口）</p>
+    </div>
+    <div class="flex gap-5 flex-wrap justify-center">${roleCards}</div>
+    <p class="text-xs text-sub mt-10">提示：不同角色登录后，左侧菜单与首页数据将按权限差异化展示。</p>
+  </div>`;
+  lucide.createIcons();
+}
+
+/* ----------------------- 7. 应用框架（侧边栏 + 顶栏 + 主内容） ----------------------- */
+function renderApp(){
+  const r = ROLES[state.role];
+  const riskCount = projects.filter(p => p.spent > p.budget).length; // 超支预警数 → 红点
+
+  // 侧边栏
+  const menuHtml = MENUS[state.role].map(m => {
+    if (m.group) return `<div class="px-4 pt-4 pb-1 text-xs text-sub font-medium tracking-wide">${m.group}</div>`;
+    const active = state.page === m.page;
+    return `<button data-action="nav" data-page="${m.page}"
+      class="w-full flex items-center gap-3 px-4 py-2.5 text-sm rounded transition
+      ${active?'bg-primaryl text-primary font-medium':'text-sub hover:bg-bg'}">
+      <i data-lucide="${m.icon}" class="w-4.5 h-4.5 w-[18px] h-[18px]"></i>${m.label}</button>`;
+  }).join('');
+
+  $('#root').innerHTML = `
+  <div class="flex h-screen">
+    <!-- 左侧全局导航 -->
+    <aside class="w-60 bg-white border-r border-line flex flex-col shrink-0">
+      <div class="h-16 flex items-center gap-2 px-5 border-b border-line">
+        <div class="w-8 h-8 rounded bg-primary flex items-center justify-center text-white"><i data-lucide="microscope" class="w-5 h-5"></i></div>
+        <span class="font-bold">LabTrace</span>
+      </div>
+      <nav class="flex-1 overflow-auto py-3 space-y-1">${menuHtml}</nav>
+      <div class="p-4 border-t border-line">
+        <button data-action="logout" class="w-full flex items-center justify-center gap-2 text-sm text-sub hover:text-danger py-2 rounded hover:bg-bg">
+          <i data-lucide="log-out" class="w-4 h-4"></i>退出登录</button>
+      </div>
+    </aside>
+
+    <!-- 右侧主区域 -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <!-- 顶栏 -->
+      <header class="h-16 bg-white border-b border-line flex items-center justify-between px-6 shrink-0">
+        <div class="text-base font-semibold" id="page-title">首页工作台</div>
+        <div class="flex items-center gap-4">
+          <!-- 预警红点 -->
+          <button class="relative p-2 rounded hover:bg-bg" data-action="nav" data-page="fund-risk" title="经费风险预警">
+            <i data-lucide="bell" class="w-5 h-5 text-sub"></i>
+            ${riskCount?`<span class="absolute top-1 right-1 w-2 h-2 rounded-full bg-danger"></span>`:''}
+            ${riskCount?`<span class="absolute -top-1 -right-1 bg-danger text-white text-[10px] rounded-full px-1">${riskCount}</span>`:''}
+          </button>
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm" style="background:${r.color}">${r.name[0]}</div>
+            <div class="text-sm"><div class="font-medium">${r.name}</div><div class="text-xs text-sub">${r.tag}</div></div>
+          </div>
+        </div>
+      </header>
+      <!-- 主内容 -->
+      <main class="flex-1 overflow-auto p-6 bg-bg" id="main-content"></main>
+    </div>
+  </div>`;
+
+  // 渲染对应页面
+  renderMain();
+  lucide.createIcons();
+}
+
+const PAGE_TITLES = {
+  home:'首页工作台', projects:'项目流程管理', files:'文件资源库', users:'权限人员管理',
+  'fund-ledger':'经费台账', 'fund-audit':'经费审计日志', 'fund-risk':'经费风险预警',
+  'admin-ledger':'全局科研台账', 'my-achievements':'个人成果归集',
+  'finance-reconcile':'对账明细', 'leader-report':'全局汇总报表',
+};
+
+/* ----------------------- 8. 主内容路由 ----------------------- */
+function renderMain(){
+  $('#page-title').textContent = PAGE_TITLES[state.page] || '工作台';
+  const map = {
+    home: renderHome, projects: renderProjects, files: renderFiles, users: renderUsers,
+    'fund-ledger': renderFundLedger, 'fund-audit': renderFundAudit, 'fund-risk': renderFundRisk,
+    'admin-ledger': renderAdminLedger, 'my-achievements': renderMyAchievements,
+    'finance-reconcile': renderFinanceReconcile, 'leader-report': renderLeaderReport,
+  };
+  (map[state.page] || renderHome)();
+  lucide.createIcons();
+}
+
+/* ============ 8.1 首页工作台（分角色差异化） ============ */
+function card(title, value, sub, color){
+  return `<div class="bg-white rounded shadow-card p-5 border border-line">
+    <div class="text-sm text-sub">${title}</div>
+    <div class="text-3xl font-semibold mt-2" style="color:${color||'#1D2129'}">${value}</div>
+    <div class="text-xs text-sub mt-2">${sub}</div></div>`;
+}
+function section(title, extra='', body){
+  return `<div class="bg-white rounded shadow-card border border-line">
+    <div class="flex items-center justify-between px-5 py-3 border-b border-line">
+      <div class="font-medium">${title}</div>${extra}</div>
+    <div class="p-5">${body}</div></div>`;
+}
+
+function renderHome(){
+  const r = state.role;
+  let html = '';
+
+  if (r === 'admin'){
+    const total = projects.length;
+    const doing = projects.filter(p=>p.status==='进行中').length;
+    const pending = projects.filter(p=>p.status==='待审批').length;
+    const done = projects.filter(p=>p.status==='已结题').length;
+    const frozen = users.filter(u=>u.status==='冻结');
+    html += `<div class="grid grid-cols-4 gap-4 mb-5">
+      ${card('全局项目台账',''+total,'进行中 '+doing+' · 待审批 '+pending,'#165DFF')}
+      ${card('待审批流程', ''+pending, '需科研处处理','#FF7D00')}
+      ${card('已结题项目', ''+done, '本年度累计','#00B42A')}
+      ${card('离职冻结人员', ''+frozen.length, '需数据归档','#F53F3F')}
+    </div>`;
+    const pendingList = projects.filter(p=>p.status==='待审批')
+      .map(p=>`<div class="flex items-center justify-between py-2 border-b border-line last:border-0">
+        <div><div class="text-sm font-medium">${p.name}</div><div class="text-xs text-sub">${p.code} · ${p.pi}</div></div>
+        <button data-action="approval" data-code="${p.code}" class="text-primary text-sm hover:underline">去审批</button></div>`).join('') || '<div class="text-sm text-sub">暂无待审批</div>';
+    const archiveList = frozen.map(u=>`<div class="flex items-center justify-between py-2 border-b border-line last:border-0">
+        <div><div class="text-sm font-medium">${u.name}</div><div class="text-xs text-sub">${u.dept} · 权限已冻结</div></div>
+        <button data-action="freeze" data-name="${u.name}" class="text-primary text-sm hover:underline">查看归档</button></div>`).join('') || '<div class="text-sm text-sub">暂无</div>';
+    html += `<div class="grid grid-cols-2 gap-4">
+      ${section('待审批流程',`<button data-action="nav" data-page="projects" class="text-primary text-sm">全部项目</button>`, pendingList)}
+      ${section('离职数据归档提醒',`<span class="text-xs text-danger">需及时归档留存</span>`, archiveList)}
+    </div>`;
+  }
+
+  else if (r === 'researcher'){
+    const mine = projects.filter(p=>p.pi==='张伟'); // 演示：当前科研人员=张伟
+    const lowWarn = projects.filter(p=>p.pi==='张伟' && (p.budget-p.spent)/p.budget < 0.2 && p.status!=='已结题');
+    html += `<div class="grid grid-cols-3 gap-4 mb-5">
+      ${card('我的项目',''+mine.length,'负责中','#165DFF')}
+      ${card('个人成果文件',''+achievements.filter(a=>a.author==='张伟').length,'论文/专利','#00B42A')}
+      ${card('经费预警',''+lowWarn.length,'剩余额度<20%','#F53F3F')}
+    </div>`;
+    const projList = mine.map(p=>`<div class="flex items-center justify-between py-2 border-b border-line last:border-0">
+      <div><div class="text-sm font-medium">${p.name}</div><div class="text-xs text-sub">${p.code} · 进度 ${p.progress}%</div></div>
+      ${statusBadge(p.status)}</div>`).join('');
+    const warnList = lowWarn.map(p=>`<div class="flex items-center justify-between py-2 border-b border-line last:border-0">
+      <div><div class="text-sm font-medium">${p.name}</div><div class="text-xs text-sub">剩余 ${fmt(p.budget-p.spent)}</div></div>
+      <span class="text-danger text-sm">预警</span></div>`).join('') || '<div class="text-sm text-sub">经费充足</div>';
+    html += `<div class="grid grid-cols-2 gap-4">
+      ${section('我的项目',`<button data-action="nav" data-page="projects" class="text-primary text-sm">查看</button>`, projList)}
+      ${section('项目经费剩余预警',`<span class="text-xs text-danger">低额度提醒</span>`, warnList)}
+    </div>`;
+  }
+
+  else if (r === 'finance'){
+    const over = projects.filter(p=>p.spent>p.budget);
+    const pendingDZ = reconcile.filter(d=>d.status==='待对账');
+    html += `<div class="grid grid-cols-3 gap-4 mb-5">
+      ${card('经费超支预警',''+over.length,'项目需核查','#F53F3F')}
+      ${card('待对账单据',''+pendingDZ.length,'待财务处理','#FF7D00')}
+      ${card('本月审计记录',''+fundLogs.length,'全量流水','#165DFF')}
+    </div>`;
+    const overList = over.map(p=>`<div class="flex items-center justify-between py-2 border-b border-line last:border-0">
+      <div><div class="text-sm font-medium">${p.name}</div><div class="text-xs text-sub">${p.code} · 超支 ${fmt(p.spent-p.budget)}</div></div>
+      <button data-action="nav" data-page="fund-risk" class="text-danger text-sm hover:underline">查看</button></div>`).join('');
+    const dzList = pendingDZ.map(d=>`<div class="flex items-center justify-between py-2 border-b border-line last:border-0">
+      <div><div class="text-sm font-medium">${d.item}</div><div class="text-xs text-sub">${d.no} · ${fmt(d.amount)}</div></div>
+      <button data-action="nav" data-page="finance-reconcile" class="text-primary text-sm hover:underline">去对账</button></div>`).join('');
+    html += `<div class="grid grid-cols-2 gap-4">
+      ${section('经费超支预警列表',`<button data-action="nav" data-page="fund-risk" class="text-danger text-sm">风险预警</button>`, overList)}
+      ${section('待对账单据',`<button data-action="nav" data-page="finance-reconcile" class="text-primary text-sm">对账明细</button>`, dzList)}
+    </div>`;
+  }
+
+  else if (r === 'leader'){
+    const totalBudget = projects.reduce((s,p)=>s+p.budget,0);
+    const totalSpent  = projects.reduce((s,p)=>s+p.spent,0);
+    const rate = (totalSpent/totalBudget*100).toFixed(1);
+    html += `<div class="grid grid-cols-4 gap-4 mb-5">
+      ${card('全局项目总量',''+projects.length,'全状态','#165DFF')}
+      ${card('总预算', fmt(totalBudget), '立项累计','#1D2129')}
+      ${card('总支出', fmt(totalSpent), '已使用','#FF7D00')}
+      ${card('使用率', rate+'%', '预算执行','#00B42A')}
+    </div>`;
+    const stat = `<div class="grid grid-cols-4 gap-4 text-center">
+      <div><div class="text-2xl font-semibold text-primary">${projects.filter(p=>p.status==='进行中').length}</div><div class="text-xs text-sub mt-1">进行中</div></div>
+      <div><div class="text-2xl font-semibold text-warn">${projects.filter(p=>p.status==='待审批').length}</div><div class="text-xs text-sub mt-1">待审批</div></div>
+      <div><div class="text-2xl font-semibold text-ok">${projects.filter(p=>p.status==='已结题').length}</div><div class="text-xs text-sub mt-1">已结题</div></div>
+      <div><div class="text-2xl font-semibold text-danger">${projects.filter(p=>p.spent>p.budget).length}</div><div class="text-xs text-sub mt-1">超支</div></div>
+    </div>`;
+    html += section('总经费使用概况',`<button data-action="nav" data-page="leader-report" class="text-primary text-sm">汇总报表</button>`, stat);
+  }
+
+  $('#main-content').innerHTML = html;
+}
+
+/* ============ 8.2 项目流程管理 ============ */
+let projectFilter = '全部';
+function renderProjects(){
+  const statuses = ['全部','进行中','待审批','已结题','已驳回'];
+  const list = projectFilter==='全部' ? projects : projects.filter(p=>p.status===projectFilter);
+  const pg = paginate(list, state.pages.projects||1);
+
+  const filterBar = `<div class="flex items-center gap-2 mb-4 flex-wrap">
+    ${statuses.map(s=>`<button data-action="proj-filter" data-s="${s}"
+      class="px-3 py-1.5 text-sm rounded border ${projectFilter===s?'bg-primary text-white border-primary':'border-line text-sub hover:bg-bg'}">${s}</button>`).join('')}
+    <button data-action="new-project" class="ml-auto px-3 py-1.5 text-sm rounded bg-primary text-white flex items-center gap-1 hover:opacity-90">
+      <i data-lucide="plus" class="w-4 h-4"></i>新建项目</button>
+  </div>`;
+
+  const rows = pg.items.map(p=>{
+    const over = p.spent>p.budget;
+    return `<tr class="border-b border-line hover:bg-bg">
+      <td class="px-4 py-3 text-sm"><button data-action="proj-detail" data-code="${p.code}" class="text-primary hover:underline font-medium">${p.code}</button></td>
+      <td class="px-4 py-3 text-sm">${p.name}</td>
+      <td class="px-4 py-3 text-sm">${p.pi}</td>
+      <td class="px-4 py-3 text-sm">${p.type}</td>
+      <td class="px-4 py-3 text-sm">${statusBadge(p.status)}</td>
+      <td class="px-4 py-3 text-sm ${over?'text-danger font-medium':''}">${fmt(p.budget)}</td>
+      <td class="px-4 py-3 text-sm ${over?'text-danger font-medium':''}">${fmt(p.spent)}</td>
+      <td class="px-4 py-3 text-sm">
+        <div class="w-24 bg-gray-100 rounded h-2 overflow-hidden"><div class="h-full ${over?'bg-danger':'bg-primary'}" style="width:${p.progress}%"></div></div>
+        <span class="text-xs text-sub">${p.progress}%</span>
+      </td>
+      <td class="px-4 py-3 text-sm">
+        ${p.status==='待审批'?`<button data-action="approval" data-code="${p.code}" class="text-primary hover:underline">审批</button>`:`<button data-action="proj-detail" data-code="${p.code}" class="text-sub hover:underline">详情</button>`}
+      </td>
+    </tr>`;
+  }).join('');
+
+  $('#main-content').innerHTML = filterBar + `
+  <div class="bg-white rounded shadow-card border border-line overflow-hidden">
+    <table class="w-full text-left">
+      <thead class="bg-bg text-sub text-sm"><tr>
+        <th class="px-4 py-3">项目编号</th><th class="px-4 py-3">项目名称</th><th class="px-4 py-3">负责人</th>
+        <th class="px-4 py-3">类型</th><th class="px-4 py-3">状态</th><th class="px-4 py-3">预算</th>
+        <th class="px-4 py-3">已支出</th><th class="px-4 py-3">进度</th><th class="px-4 py-3">操作</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    ${pagerHtml('projects', pg.page, pg.pages)}
+  </div>`;
+}
+
+/* 项目详情页（关键节点进度可视化 + 全流程操作记录） */
+function renderProjectDetail(code){
+  const p = projects.find(x=>x.code===code);
+  if(!p) return;
+  const over = p.spent>p.budget;
+  const nodes = p.nodes.map((n,i)=>{
+    const color = n.status==='done'?'bg-ok':n.status==='active'?'bg-primary':n.status==='reject'?'bg-danger':'bg-gray-300';
+    const icon  = n.status==='done'?'check':n.status==='reject'?'x':'circle';
+    return `<div class="flex-1 relative">
+      <div class="flex items-center">
+        <div class="w-7 h-7 rounded-full ${color} text-white flex items-center justify-center text-xs z-10"><i data-lucide="${icon}" class="w-4 h-4"></i></div>
+        ${i<p.nodes.length-1?`<div class="flex-1 h-0.5 ${n.status==='done'?'bg-ok':'bg-gray-200'}"></div>`:''}
+      </div>
+      <div class="mt-2 text-sm font-medium">${n.name}</div>
+      <div class="text-xs text-sub">${n.status==='done'||n.status==='active'||n.status==='reject'?n.time:'待开始'}</div>
+      <div class="text-xs ${n.status==='reject'?'text-danger':'text-sub'}">${n.status==='reject'?'已驳回':n.op}</div>
+    </div>`;
+  }).join('');
+
+  const logs = p.logs.map(l=>`<tr class="border-b border-line">
+    <td class="px-4 py-2.5 text-sm text-sub">${l.time}</td>
+    <td class="px-4 py-2.5 text-sm">${l.user}</td>
+    <td class="px-4 py-2.5 text-sm">${l.act}</td>
+    <td class="px-4 py-2.5 text-sm text-sub">${l.note}</td></tr>`).join('');
+
+  openModal(`
+    <div class="p-5 border-b border-line flex items-center justify-between">
+      <div><div class="font-semibold">${p.name}</div><div class="text-xs text-sub mt-1">${p.code} · ${p.pi} · ${p.dept}</div></div>
+      ${statusBadge(p.status)}
+    </div>
+    <div class="p-5 max-h-[70vh] overflow-auto">
+      <div class="flex items-start gap-1 mb-6">${nodes}</div>
+      <div class="grid grid-cols-3 gap-3 mb-5">
+        <div class="bg-bg rounded p-3"><div class="text-xs text-sub">预算</div><div class="font-semibold mt-1">${fmt(p.budget)}</div></div>
+        <div class="bg-bg rounded p-3"><div class="text-xs text-sub">已支出</div><div class="font-semibold mt-1 ${over?'text-danger':''}">${fmt(p.spent)}</div></div>
+        <div class="bg-bg rounded p-3"><div class="text-xs text-sub">剩余</div><div class="font-semibold mt-1 ${over?'text-danger':''}">${fmt(p.budget-p.spent)}</div></div>
+      </div>
+      <div class="font-medium text-sm mb-2">全流程操作记录</div>
+      <table class="w-full text-left"><thead class="bg-bg text-sub text-sm"><tr>
+        <th class="px-4 py-2">时间</th><th class="px-4 py-2">操作人</th><th class="px-4 py-2">动作</th><th class="px-4 py-2">说明</th></tr></thead>
+        <tbody>${logs}</tbody></table>
+      ${p.status==='待审批'?`<div class="mt-5"><button data-action="approval" data-code="${p.code}" class="w-full py-2 rounded bg-primary text-white text-sm hover:opacity-90">进入审批流转</button></div>`:''}
+    </div>
+    <div class="p-4 border-t border-line text-right"><button data-action="close" class="px-4 py-2 rounded border border-line text-sm hover:bg-bg">关闭</button></div>
+  `);
+  lucide.createIcons();
+}
+
+/* 审批流程流转弹窗（提交 / 驳回 / 通过） */
+function renderApproval(code){
+  const p = projects.find(x=>x.code===code);
+  if(!p) return;
+  openModal(`
+    <div class="p-5 border-b border-line flex items-center justify-between">
+      <div class="font-semibold">审批流转 · ${p.name}</div>${statusBadge(p.status)}</div>
+    <div class="p-5">
+      <div class="text-sm text-sub mb-2">当前节点：${p.nodes.find(n=>n.status==='active')?.name || '立项申请'}</div>
+      <label class="text-sm font-medium">审批意见</label>
+      <textarea id="approval-note" rows="4" class="w-full mt-1 border border-line rounded p-2 text-sm outline-none focus:border-primary" placeholder="请填写审批意见（演示）"></textarea>
+      <div class="flex gap-2 mt-4">
+        <button data-action="approval-do" data-code="${p.code}" data-to="通过" class="flex-1 py-2 rounded bg-ok text-white text-sm hover:opacity-90">通过</button>
+        <button data-action="approval-do" data-code="${p.code}" data-to="驳回" class="flex-1 py-2 rounded bg-danger text-white text-sm hover:opacity-90">驳回</button>
+        <button data-action="approval-do" data-code="${p.code}" data-to="提交" class="flex-1 py-2 rounded bg-primary text-white text-sm hover:opacity-90">提交</button>
+      </div>
+    </div>
+    <div class="p-4 border-t border-line text-right"><button data-action="close" class="px-4 py-2 rounded border border-line text-sm hover:bg-bg">取消</button></div>
+  `);
+  lucide.createIcons();
+}
+
+/* 新建项目表单弹窗 */
+function renderNewProject(){
+  openModal(`
+    <div class="p-5 border-b border-line font-semibold">新建项目</div>
+    <div class="p-5 space-y-3 text-sm">
+      <div><label class="text-sub">项目名称</label><input id="np-name" class="w-full mt-1 border border-line rounded p-2 outline-none focus:border-primary" placeholder="例如：xxx 研究"></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="text-sub">负责人</label><input id="np-pi" value="张伟" class="w-full mt-1 border border-line rounded p-2 outline-none focus:border-primary"></div>
+        <div><label class="text-sub">项目类型</label>
+          <select id="np-type" class="w-full mt-1 border border-line rounded p-2 outline-none focus:border-primary">
+            <option>国家自然科学基金</option><option>省部级重点</option><option>横向课题</option></select></div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="text-sub">所属部门</label><input id="np-dept" value="生物信息研究中心" class="w-full mt-1 border border-line rounded p-2 outline-none focus:border-primary"></div>
+        <div><label class="text-sub">预算金额(元)</label><input id="np-budget" type="number" value="500000" class="w-full mt-1 border border-line rounded p-2 outline-none focus:border-primary"></div>
+      </div>
+    </div>
+    <div class="p-4 border-t border-line flex justify-end gap-2">
+      <button data-action="close" class="px-4 py-2 rounded border border-line text-sm hover:bg-bg">取消</button>
+      <button data-action="create-project" class="px-4 py-2 rounded bg-primary text-white text-sm hover:opacity-90">创建项目</button>
+    </div>
+  `);
+  lucide.createIcons();
+}
+
+/* ============ 8.3 文件资源库 ============ */
+let fileKeyword = '', fileProjFilter = '全部';
+function renderFiles(){
+  const projOpts = ['全部', ...fileFolders.map(f=>f.project)];
+  // 工具栏（静态，避免输入时丢失焦点） + 动态列表
+  $('#main-content').innerHTML = `
+  <div class="flex items-center gap-2 mb-4 flex-wrap">
+    <input id="file-search" value="${esc(fileKeyword)}" placeholder="按文件名检索" oninput="fileKeyword=this.value;renderFileList()"
+      class="border border-line rounded px-3 py-1.5 text-sm w-56 outline-none focus:border-primary">
+    ${projOpts.map(o=>`<button data-action="file-proj" data-p="${o}"
+      class="px-3 py-1.5 text-sm rounded border ${fileProjFilter===o?'bg-primary text-white border-primary':'border-line text-sub hover:bg-bg'}">${o}</button>`).join('')}
+    <button data-action="file-upload" class="ml-auto px-3 py-1.5 text-sm rounded bg-primary text-white flex items-center gap-1 hover:opacity-90">
+      <i data-lucide="upload" class="w-4 h-4"></i>上传文件</button>
+  </div>
+  <div id="file-list" class="bg-white rounded shadow-card border border-line p-3"></div>`;
+  renderFileList();
+}
+
+// 仅重渲染文件列表区域（搜索/筛选项目时不重建输入框）
+function renderFileList(){
+  const folders = fileFolders
+    .filter(f => fileProjFilter==='全部' || f.project===fileProjFilter)
+    .map(f => {
+      const files = f.files.filter(x => !fileKeyword || x.name.includes(fileKeyword));
+      if (fileKeyword && files.length===0) return '';
+      const fileRows = files.map(x=>`<div class="flex items-center justify-between py-2 px-3 hover:bg-bg rounded">
+        <div class="flex items-center gap-2"><i data-lucide="file" class="w-4 h-4 text-primary"></i>
+          <span class="text-sm">${x.name}</span><span class="text-xs text-sub">${x.size}</span></div>
+        <div class="flex items-center gap-3 text-xs text-sub">
+          <span>${x.owner} · ${x.time}</span>
+          <button data-action="file-history" data-id="${x.id}" class="text-primary hover:underline">版本历史</button>
+        </div></div>`).join('') || '<div class="text-sm text-sub px-3 py-2">无匹配文件</div>';
+      return `<div class="border border-line rounded mb-3">
+        <div class="flex items-center gap-2 px-4 py-2.5 bg-bg rounded-t font-medium text-sm">
+          <i data-lucide="folder" class="w-4 h-4 text-warn"></i>${f.project} 项目文件夹 <span class="text-xs text-sub">(${files.length}个文件)</span></div>
+        <div class="p-2">${fileRows}</div></div>`;
+    }).join('');
+  $('#file-list').innerHTML = folders || '<div class="text-center text-sub py-10">暂无文件</div>';
+  lucide.createIcons();
+}
+
+function renderFileHistory(id){
+  let file=null, folder=null;
+  fileFolders.forEach(f=>{ const x=f.files.find(y=>y.id===id); if(x){file=x;folder=f.project;} });
+  if(!file) return;
+  const rows = file.versions.map(v=>`<tr class="border-b border-line">
+    <td class="px-4 py-2.5 text-sm font-medium">${v.v}</td>
+    <td class="px-4 py-2.5 text-sm">${v.time}</td>
+    <td class="px-4 py-2.5 text-sm">${v.owner}</td>
+    <td class="px-4 py-2.5 text-sm text-sub">${v.note}</td>
+    <td class="px-4 py-2.5 text-sm"><button class="text-primary hover:underline">下载</button></td></tr>`).join('');
+  openModal(`
+    <div class="p-5 border-b border-line flex items-center justify-between">
+      <div class="font-semibold">版本历史 · ${file.name}</div>
+      <span class="text-xs text-sub">${folder}</span></div>
+    <div class="p-5">
+      <table class="w-full text-left"><thead class="bg-bg text-sub text-sm"><tr>
+        <th class="px-4 py-2">版本</th><th class="px-4 py-2">时间</th><th class="px-4 py-2">操作人</th><th class="px-4 py-2">说明</th><th class="px-4 py-2">操作</th></tr></thead>
+        <tbody>${rows}</tbody></table>
+    </div>
+    <div class="p-4 border-t border-line text-right"><button data-action="close" class="px-4 py-2 rounded border border-line text-sm hover:bg-bg">关闭</button></div>
+  `);
+  lucide.createIcons();
+}
+
+function renderFileUpload(){
+  const projOpts = fileFolders.map(f=>f.project).join('');
+  openModal(`
+    <div class="p-5 border-b border-line font-semibold">上传文件</div>
+    <div class="p-5 space-y-3 text-sm">
+      <div><label class="text-sub">归属项目</label>
+        <select id="up-proj" class="w-full mt-1 border border-line rounded p-2 outline-none focus:border-primary">${fileFolders.map(f=>`<option>${f.project}</option>`).join('')}</select></div>
+      <div class="border-2 border-dashed border-line rounded p-6 text-center text-sub">
+        <i data-lucide="upload-cloud" class="w-8 h-8 mx-auto mb-2 text-primary"></i>
+        点击或拖拽文件到此处（演示，无真实上传）<br><span class="text-xs">支持 docx / pdf / xlsx / 图片</span></div>
+      <div><label class="text-sub">文件名称</label><input id="up-name" class="w-full mt-1 border border-line rounded p-2 outline-none focus:border-primary" placeholder="示例：中期检查报告-v2.docx"></div>
+    </div>
+    <div class="p-4 border-t border-line flex justify-end gap-2">
+      <button data-action="close" class="px-4 py-2 rounded border border-line text-sm hover:bg-bg">取消</button>
+      <button data-action="do-upload" class="px-4 py-2 rounded bg-primary text-white text-sm hover:opacity-90">确认上传</button>
+    </div>
+  `);
+  lucide.createIcons();
+}
+
+/* ============ 8.4 权限人员管理 ============ */
+let userKeyword='';
+function renderUsers(){
+  // 工具栏（静态） + 动态表格，避免输入时丢失焦点
+  $('#main-content').innerHTML = `
+  <div class="flex items-center gap-2 mb-4">
+    <input value="${esc(userKeyword)}" oninput="userKeyword=this.value;renderUserList()" placeholder="搜索姓名/部门"
+      class="border border-line rounded px-3 py-1.5 text-sm w-56 outline-none focus:border-primary">
+    <span class="text-xs text-sub ml-2">角色配置 · 人员项目权限分配 · 离职冻结</span>
+  </div>
+  <div id="user-list" class="bg-white rounded shadow-card border border-line overflow-hidden"></div>`;
+  renderUserList();
+}
+
+function renderUserList(){
+  const list = users.filter(u=>!userKeyword || u.name.includes(userKeyword) || u.dept.includes(userKeyword));
+  const rows = list.map(u=>`
+    <tr class="border-b border-line hover:bg-bg">
+      <td class="px-4 py-3 text-sm font-medium">${u.name}</td>
+      <td class="px-4 py-3 text-sm">${u.role}</td>
+      <td class="px-4 py-3 text-sm">${u.dept}</td>
+      <td class="px-4 py-3 text-sm">${u.projects.join('、')}</td>
+      <td class="px-4 py-3 text-sm">${statusBadge(u.status)}</td>
+      <td class="px-4 py-3 text-sm">
+        <button data-action="freeze" data-name="${u.name}" class="text-primary hover:underline mr-2">${u.status==='在职'?'冻结权限':'解冻'}</button>
+        <button data-action="user-perm" data-name="${u.name}" class="text-sub hover:underline">权限分配</button>
+      </td>
+    </tr>`).join('');
+  $('#user-list').innerHTML = `
+    <table class="w-full text-left"><thead class="bg-bg text-sub text-sm"><tr>
+      <th class="px-4 py-3">姓名</th><th class="px-4 py-3">角色</th><th class="px-4 py-3">部门</th>
+      <th class="px-4 py-3">项目权限</th><th class="px-4 py-3">状态</th><th class="px-4 py-3">操作</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="6" class="px-4 py-8 text-center text-sub">无匹配人员</td></tr>'}</tbody></table>`;
+  lucide.createIcons();
+}
+
+function renderFreeze(name){
+  const u = users.find(x=>x.name===name);
+  if(!u) return;
+  const willFreeze = u.status==='在职';
+  openModal(`
+    <div class="p-5 border-b border-line font-semibold">${willFreeze?'冻结人员权限':'解冻人员权限'} · ${name}</div>
+    <div class="p-5 text-sm space-y-3">
+      <div class="bg-orange-50 text-warn rounded p-3 text-xs leading-relaxed">
+        ${willFreeze
+          ? '该人员即将离职，冻结后将立即收回其全部项目与经费操作权限；<b>历史数据将完整留存</b>，由管理员接管归档，确保科研数据不丢失。'
+          : '确认恢复该人员权限？恢复后可重新访问其原项目与文件。'}
+      </div>
+      <div class="text-sub">所属部门：${u.dept}　|　角色：${u.role}</div>
+      <div class="text-sub">关联项目：${u.projects.join('、')}</div>
+    </div>
+    <div class="p-4 border-t border-line flex justify-end gap-2">
+      <button data-action="close" class="px-4 py-2 rounded border border-line text-sm hover:bg-bg">取消</button>
+      <button data-action="do-freeze" data-name="${name}" class="px-4 py-2 rounded ${willFreeze?'bg-danger':'bg-ok'} text-white text-sm hover:opacity-90">${willFreeze?'确认冻结并归档':'确认解冻'}</button>
+    </div>
+  `);
+  lucide.createIcons();
+}
+
+function renderUserPerm(name){
+  const u = users.find(x=>x.name===name);
+  if(!u) return;
+  const all = projects.map(p=>`<label class="flex items-center gap-2 text-sm py-1">
+    <input type="checkbox" ${u.projects.includes(p.code)?'checked':''} class="accent-primary"> ${p.code} ${p.name}</label>`).join('');
+  openModal(`
+    <div class="p-5 border-b border-line font-semibold">项目权限分配 · ${name}</div>
+    <div class="p-5 max-h-[60vh] overflow-auto">
+      <div class="text-xs text-sub mb-2">勾选该人员可访问的项目（演示）</div>
+      <div class="grid grid-cols-2 gap-1">${all}</div>
+    </div>
+    <div class="p-4 border-t border-line flex justify-end gap-2">
+      <button data-action="close" class="px-4 py-2 rounded border border-line text-sm hover:bg-bg">取消</button>
+      <button data-action="close" class="px-4 py-2 rounded bg-primary text-white text-sm hover:opacity-90">保存分配</button>
+    </div>
+  `);
+  lucide.createIcons();
+}
+
+/* ============ 8.5 经费管控 ============ */
+// 6.1 经费台账
+let ledgerFilter = { dept:'全部', status:'全部' };
+function renderFundLedger(){
+  const depts = ['全部', ...new Set(projects.map(p=>p.dept))];
+  const list = projects.filter(p=>
+    (ledgerFilter.dept==='全部'||p.dept===ledgerFilter.dept) &&
+    (ledgerFilter.status==='全部'|| (ledgerFilter.status==='超支'?p.spent>p.budget:p.spent<=p.budget)));
+  const pg = paginate(list, state.pages.ledger||1);
+  const rows = pg.items.map(p=>{
+    const over = p.spent>p.budget; const remain = p.budget-p.spent;
+    return `<tr class="border-b border-line hover:bg-bg">
+      <td class="px-4 py-3 text-sm"><button data-action="proj-detail" data-code="${p.code}" class="text-primary hover:underline">${p.code}</button></td>
+      <td class="px-4 py-3 text-sm">${p.name}</td>
+      <td class="px-4 py-3 text-sm">${p.dept}</td>
+      <td class="px-4 py-3 text-sm ${over?'text-danger font-medium':''}">${fmt(p.budget)}</td>
+      <td class="px-4 py-3 text-sm ${over?'text-danger font-medium':''}">${fmt(p.spent)}</td>
+      <td class="px-4 py-3 text-sm ${over?'text-danger font-medium':remain/p.budget<0.2?'text-warn font-medium':''}">${fmt(remain)}</td>
+      <td class="px-4 py-3 text-sm">
+        <div class="w-28 bg-gray-100 rounded h-2 overflow-hidden"><div class="h-full ${over?'bg-danger':'bg-primary'}" style="width:${Math.min(100,p.spent/p.budget*100)}%"></div></div>
+        <span class="text-xs text-sub">${Math.round(p.spent/p.budget*100)}%</span></td>
+    </tr>`;
+  }).join('');
+  $('#main-content').innerHTML = `
+  <div class="flex items-center gap-2 mb-4 flex-wrap">
+    <span class="text-sm text-sub">部门</span>${depts.map(d=>`<button data-action="ledger-dept" data-d="${d}"
+      class="px-3 py-1.5 text-sm rounded border ${ledgerFilter.dept===d?'bg-primary text-white border-primary':'border-line text-sub hover:bg-bg'}">${d}</button>`).join('')}
+    <span class="text-sm text-sub ml-2">状态</span>
+    <button data-action="ledger-status" data-s="全部" class="px-3 py-1.5 text-sm rounded border ${ledgerFilter.status==='全部'?'bg-primary text-white border-primary':'border-line text-sub hover:bg-bg'}">全部</button>
+    <button data-action="ledger-status" data-s="超支" class="px-3 py-1.5 text-sm rounded border ${ledgerFilter.status==='超支'?'bg-danger text-white border-danger':'border-line text-sub hover:bg-bg'}">超支</button>
+    <button data-action="export" data-name="经费台账" class="ml-auto px-3 py-1.5 text-sm rounded bg-primary text-white flex items-center gap-1 hover:opacity-90"><i data-lucide="download" class="w-4 h-4"></i>导出</button>
+  </div>
+  <div class="bg-white rounded shadow-card border border-line overflow-hidden">
+    <table class="w-full text-left"><thead class="bg-bg text-sub text-sm"><tr>
+      <th class="px-4 py-3">项目编号</th><th class="px-4 py-3">项目名称</th><th class="px-4 py-3">部门</th>
+      <th class="px-4 py-3">预算</th><th class="px-4 py-3">已支出</th><th class="px-4 py-3">剩余额度</th><th class="px-4 py-3">执行率</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    ${pagerHtml('ledger', pg.page, pg.pages)}
+  </div>`;
+}
+
+// 6.2 经费操作审计日志
+let auditFilter='全部';
+function renderFundAudit(){
+  const types=['全部','预算','支出'];
+  const list = auditFilter==='全部'?fundLogs:fundLogs.filter(l=>l.type===auditFilter);
+  const pg = paginate(list, state.pages.audit||1);
+  const rows = pg.items.map(l=>`<tr class="border-b border-line hover:bg-bg">
+    <td class="px-4 py-3 text-sm text-sub">${l.time}</td>
+    <td class="px-4 py-3 text-sm"><button data-action="proj-detail" data-code="${l.code}" class="text-primary hover:underline">${l.code}</button></td>
+    <td class="px-4 py-3 text-sm">${l.item}</td>
+    <td class="px-4 py-3 text-sm">${statusBadge(l.type)}</td>
+    <td class="px-4 py-3 text-sm ${l.type==='支出'?'text-danger':''}">${fmt(l.amount)}</td>
+    <td class="px-4 py-3 text-sm">${l.operator}</td>
+    <td class="px-4 py-3 text-sm">${l.approver}</td>
+    <td class="px-4 py-3 text-sm text-sub">${l.note}</td></tr>`).join('');
+  $('#main-content').innerHTML = `
+  <div class="flex items-center gap-2 mb-4">
+    ${types.map(t=>`<button data-action="audit-filter" data-t="${t}"
+      class="px-3 py-1.5 text-sm rounded border ${auditFilter===t?'bg-primary text-white border-primary':'border-line text-sub hover:bg-bg'}">${t}</button>`).join('')}
+    <button data-action="export" data-name="经费审计日志" class="ml-auto px-3 py-1.5 text-sm rounded bg-primary text-white flex items-center gap-1 hover:opacity-90"><i data-lucide="download" class="w-4 h-4"></i>导出</button>
+  </div>
+  <div class="bg-white rounded shadow-card border border-line overflow-hidden">
+    <table class="w-full text-left"><thead class="bg-bg text-sub text-sm"><tr>
+      <th class="px-4 py-3">时间</th><th class="px-4 py-3">项目</th><th class="px-4 py-3">经费项</th><th class="px-4 py-3">类型</th>
+      <th class="px-4 py-3">金额</th><th class="px-4 py-3">操作人</th><th class="px-4 py-3">审批人</th><th class="px-4 py-3">备注</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    ${pagerHtml('audit', pg.page, pg.pages)}
+  </div>`;
+}
+
+// 6.3 经费风险预警（超支标红 + 预警详情弹窗）
+function renderFundRisk(){
+  const over = projects.filter(p=>p.spent>p.budget);
+  const low  = projects.filter(p=>p.spent<=p.budget && (p.budget-p.spent)/p.budget<0.2 && p.status!=='已结题');
+  const rows = [...over.map(p=>({p,lv:'超支'})), ...low.map(p=>({p,lv:'低额度'}))].map(({p,lv})=>{
+    const overAmt = p.spent-p.budget;
+    return `<tr class="border-b border-line ${lv==='超支'?'bg-red-50':''}">
+      <td class="px-4 py-3 text-sm"><button data-action="proj-detail" data-code="${p.code}" class="text-primary hover:underline">${p.code}</button></td>
+      <td class="px-4 py-3 text-sm">${p.name}</td>
+      <td class="px-4 py-3 text-sm">${p.pi}</td>
+      <td class="px-4 py-3 text-sm"><span class="px-2 py-0.5 rounded text-xs font-medium ${lv==='超支'?'bg-red-100 text-danger':'bg-orange-50 text-warn'}">${lv==='超支'?'超支预警':'低额度预警'}</span></td>
+      <td class="px-4 py-3 text-sm ${lv==='超支'?'text-danger font-medium':''}">${lv==='超支'?fmt(overAmt):fmt(p.budget-p.spent)}</td>
+      <td class="px-4 py-3 text-sm">${Math.round(p.spent/p.budget*100)}%</td>
+      <td class="px-4 py-3 text-sm"><button data-action="risk-detail" data-code="${p.code}" class="text-primary hover:underline">预警详情</button></td>
+    </tr>`;
+  }).join('');
+  $('#main-content').innerHTML = `
+  <div class="flex items-center gap-3 mb-4">
+    <div class="bg-red-50 text-danger rounded px-4 py-2 text-sm">超支项目 <b>${over.length}</b> 个</div>
+    <div class="bg-orange-50 text-warn rounded px-4 py-2 text-sm">低额度预警 <b>${low.length}</b> 个</div>
+  </div>
+  <div class="bg-white rounded shadow-card border border-line overflow-hidden">
+    <table class="w-full text-left"><thead class="bg-bg text-sub text-sm"><tr>
+      <th class="px-4 py-3">项目编号</th><th class="px-4 py-3">项目名称</th><th class="px-4 py-3">负责人</th>
+      <th class="px-4 py-3">预警类型</th><th class="px-4 py-3">风险金额/剩余</th><th class="px-4 py-3">执行率</th><th class="px-4 py-3">操作</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="7" class="px-4 py-8 text-center text-sub">暂无风险项目</td></tr>'}</tbody></table>
+  </div>`;
+}
+
+function renderRiskDetail(code){
+  const p = projects.find(x=>x.code===code);
+  if(!p) return;
+  const over = p.spent-p.budget;
+  openModal(`
+    <div class="p-5 border-b border-line font-semibold">经费预警详情 · ${p.name}</div>
+    <div class="p-5 text-sm space-y-3">
+      <div class="grid grid-cols-3 gap-3">
+        <div class="bg-bg rounded p-3"><div class="text-xs text-sub">预算</div><div class="font-semibold mt-1">${fmt(p.budget)}</div></div>
+        <div class="bg-bg rounded p-3"><div class="text-xs text-sub">已支出</div><div class="font-semibold mt-1 text-danger">${fmt(p.spent)}</div></div>
+        <div class="bg-bg rounded p-3"><div class="text-xs text-sub">${over>0?'超支':'剩余'}</div><div class="font-semibold mt-1 ${over>0?'text-danger':'text-ok'}">${fmt(Math.abs(over))}</div></div>
+      </div>
+      <div class="bg-red-50 text-danger rounded p-3 text-xs leading-relaxed">
+        ${over>0
+          ? `该项目已超出预算 ${fmt(over)}，执行率 ${Math.round(p.spent/p.budget*100)}%。建议：暂停非必要支出、提交预算调整申请或说明材料。`
+          : `该项目剩余经费低于预算 20%，临近额度上限，请合理规划后续支出。`}
+      </div>
+      <div class="text-sub">负责人：${p.pi}　|　部门：${p.dept}　|　状态：${p.status}</div>
+    </div>
+    <div class="p-4 border-t border-line flex justify-end gap-2">
+      <button data-action="close" class="px-4 py-2 rounded border border-line text-sm hover:bg-bg">关闭</button>
+      <button data-action="export" data-name="经费预警单" class="px-4 py-2 rounded bg-primary text-white text-sm hover:opacity-90">导出预警单</button>
+    </div>
+  `);
+  lucide.createIcons();
+}
+
+/* ============ 8.6 分角色专属视图 ============ */
+// 管理员：全局科研数据基础台账（导出）
+function renderAdminLedger(){
+  const rows = projects.map(p=>`<tr class="border-b border-line hover:bg-bg">
+    <td class="px-4 py-2.5 text-sm">${p.code}</td><td class="px-4 py-2.5 text-sm">${p.name}</td>
+    <td class="px-4 py-2.5 text-sm">${p.pi}</td><td class="px-4 py-2.5 text-sm">${p.dept}</td>
+    <td class="px-4 py-2.5 text-sm">${p.type}</td><td class="px-4 py-2.5 text-sm">${statusBadge(p.status)}</td>
+    <td class="px-4 py-2.5 text-sm">${fmt(p.budget)}</td><td class="px-4 py-2.5 text-sm">${fmt(p.spent)}</td></tr>`).join('');
+  $('#main-content').innerHTML = `
+  <div class="flex items-center justify-between mb-4">
+    <span class="text-sm text-sub">全局科研数据基础台账（全部项目）</span>
+    <button data-action="export" data-name="全局科研数据台账" class="px-3 py-1.5 text-sm rounded bg-primary text-white flex items-center gap-1 hover:opacity-90"><i data-lucide="download" class="w-4 h-4"></i>导出台账</button>
+  </div>
+  <div class="bg-white rounded shadow-card border border-line overflow-hidden">
+    <table class="w-full text-left"><thead class="bg-bg text-sub text-sm"><tr>
+      <th class="px-4 py-3">编号</th><th class="px-4 py-3">名称</th><th class="px-4 py-3">负责人</th><th class="px-4 py-3">部门</th>
+      <th class="px-4 py-3">类型</th><th class="px-4 py-3">状态</th><th class="px-4 py-3">预算</th><th class="px-4 py-3">已支出</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+  </div>`;
+}
+
+// 科研人员：个人成果归集
+function renderMyAchievements(){
+  const rows = achievements.map(a=>`<tr class="border-b border-line hover:bg-bg">
+    <td class="px-4 py-2.5 text-sm"><button data-action="proj-detail" data-code="${a.code}" class="text-primary hover:underline">${a.code}</button></td>
+    <td class="px-4 py-2.5 text-sm">${a.title}</td>
+    <td class="px-4 py-2.5 text-sm">${a.type}</td>
+    <td class="px-4 py-2.5 text-sm">${a.level}</td>
+    <td class="px-4 py-2.5 text-sm">${a.author}</td>
+    <td class="px-4 py-2.5 text-sm text-sub">${a.time}</td></tr>`).join('');
+  $('#main-content').innerHTML = `
+  <div class="flex items-center justify-between mb-4">
+    <span class="text-sm text-sub">个人成果归集（当前人员：张伟）</span>
+    <button data-action="export" data-name="个人成果归集" class="px-3 py-1.5 text-sm rounded bg-primary text-white flex items-center gap-1 hover:opacity-90"><i data-lucide="download" class="w-4 h-4"></i>导出成果</button>
+  </div>
+  <div class="bg-white rounded shadow-card border border-line overflow-hidden">
+    <table class="w-full text-left"><thead class="bg-bg text-sub text-sm"><tr>
+      <th class="px-4 py-3">项目</th><th class="px-4 py-3">成果名称</th><th class="px-4 py-3">类型</th><th class="px-4 py-3">级别</th><th class="px-4 py-3">作者</th><th class="px-4 py-3">时间</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+  </div>`;
+}
+
+// 财务：专属对账明细视图
+function renderFinanceReconcile(){
+  const rows = reconcile.map(d=>`<tr class="border-b border-line hover:bg-bg">
+    <td class="px-4 py-2.5 text-sm">${d.no}</td>
+    <td class="px-4 py-2.5 text-sm"><button data-action="proj-detail" data-code="${d.code}" class="text-primary hover:underline">${d.code}</button></td>
+    <td class="px-4 py-2.5 text-sm">${d.item}</td>
+    <td class="px-4 py-2.5 text-sm">${fmt(d.amount)}</td>
+    <td class="px-4 py-2.5 text-sm">${d.submit}</td>
+    <td class="px-4 py-2.5 text-sm text-sub">${d.time}</td>
+    <td class="px-4 py-2.5 text-sm">${statusBadge(d.status)}</td>
+    <td class="px-4 py-2.5 text-sm">
+      ${d.status==='待对账'?`<button data-action="do-reconcile" data-no="${d.no}" class="text-primary hover:underline">标记对账</button>`:'<span class="text-sub">已完成</span>'}</td>
+  </tr>`).join('');
+  $('#main-content').innerHTML = `
+  <div class="flex items-center justify-between mb-4">
+    <span class="text-sm text-sub">财务专属对账明细（待对账 ${reconcile.filter(d=>d.status==='待对账').length} 笔）</span>
+    <button data-action="export" data-name="对账明细" class="px-3 py-1.5 text-sm rounded bg-primary text-white flex items-center gap-1 hover:opacity-90"><i data-lucide="download" class="w-4 h-4"></i>导出对账表</button>
+  </div>
+  <div class="bg-white rounded shadow-card border border-line overflow-hidden">
+    <table class="w-full text-left"><thead class="bg-bg text-sub text-sm"><tr>
+      <th class="px-4 py-3">单据号</th><th class="px-4 py-3">项目</th><th class="px-4 py-3">事项</th><th class="px-4 py-3">金额</th>
+      <th class="px-4 py-3">提交人</th><th class="px-4 py-3">时间</th><th class="px-4 py-3">状态</th><th class="px-4 py-3">操作</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+  </div>`;
+}
+
+// 领导：全局基础汇总报表（仅表格统计，无复杂图表）
+function renderLeaderReport(){
+  const byDept = {};
+  projects.forEach(p=>{ byDept[p.dept]=byDept[p.dept]||{b:0,s:0,n:0}; byDept[p.dept].b+=p.budget; byDept[p.dept].s+=p.spent; byDept[p.dept].n++; });
+  const rows = Object.entries(byDept).map(([d,v])=>`<tr class="border-b border-line hover:bg-bg">
+    <td class="px-4 py-2.5 text-sm font-medium">${d}</td>
+    <td class="px-4 py-2.5 text-sm">${v.n}</td>
+    <td class="px-4 py-2.5 text-sm">${fmt(v.b)}</td>
+    <td class="px-4 py-2.5 text-sm">${fmt(v.s)}</td>
+    <td class="px-4 py-2.5 text-sm">${Math.round(v.s/v.b*100)}%</td></tr>`).join('');
+  const totalB = projects.reduce((s,p)=>s+p.budget,0);
+  const totalS = projects.reduce((s,p)=>s+p.spent,0);
+  $('#main-content').innerHTML = `
+  <div class="flex items-center justify-between mb-4">
+    <span class="text-sm text-sub">全局基础汇总报表（按部门统计）</span>
+    <button data-action="export" data-name="全局汇总报表" class="px-3 py-1.5 text-sm rounded bg-primary text-white flex items-center gap-1 hover:opacity-90"><i data-lucide="download" class="w-4 h-4"></i>导出报表</button>
+  </div>
+  <div class="grid grid-cols-4 gap-4 mb-4">
+    ${card('项目总数',''+projects.length,'','#165DFF')}
+    ${card('总预算',fmt(totalB),'','#1D2129')}
+    ${card('总支出',fmt(totalS),'','#FF7D00')}
+    ${card('整体执行率',(totalS/totalB*100).toFixed(1)+'%','','#00B42A')}
+  </div>
+  <div class="bg-white rounded shadow-card border border-line overflow-hidden">
+    <table class="w-full text-left"><thead class="bg-bg text-sub text-sm"><tr>
+      <th class="px-4 py-3">部门</th><th class="px-4 py-3">项目数</th><th class="px-4 py-3">预算合计</th><th class="px-4 py-3">支出合计</th><th class="px-4 py-3">执行率</th></tr></thead>
+      <tbody>${rows}<tr class="bg-bg font-medium">
+        <td class="px-4 py-2.5 text-sm">合计</td><td class="px-4 py-2.5 text-sm">${projects.length}</td>
+        <td class="px-4 py-2.5 text-sm">${fmt(totalB)}</td><td class="px-4 py-2.5 text-sm">${fmt(totalS)}</td>
+        <td class="px-4 py-2.5 text-sm">${Math.round(totalS/totalB*100)}%</td></tr></tbody></table>
+  </div>`;
+}
+
+/* ----------------------- 9. 全局事件委托（模拟交互） ----------------------- */
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action]');
+  if(!el) return;
+  const a = el.dataset.action;
+
+  // 登录
+  if (a === 'login'){
+    state.role = el.dataset.role;
+    state.page = 'home';
+    state.pages = {};
+    renderApp();
+    toast('已以「'+ROLES[state.role].name+'」身份登录');
+    return;
+  }
+  // 退出
+  if (a === 'logout'){ state.role=null; renderLogin(); return; }
+  // 菜单切换
+  if (a === 'nav'){ state.page = el.dataset.page; renderApp(); return; }
+  // 关闭弹窗
+  if (a === 'close'){ closeModal(); return; }
+
+  // 项目流程
+  if (a === 'proj-filter'){ projectFilter = el.dataset.s; state.pages.projects=1; renderProjects(); return; }
+  if (a === 'new-project'){ renderNewProject(); return; }
+  if (a === 'create-project'){
+    const code = 'KX-'+new Date().getFullYear()+'-'+(projects.length+1).toString().padStart(3,'0');
+    projects.unshift({ code, name:$('#np-name').value||'未命名项目',
+      pi:$('#np-pi').value, dept:$('#np-dept').value, type:$('#np-type').value,
+      status:'待审批', budget:Number($('#np-budget').value)||0, spent:0, progress:0,
+      nodes:[{name:'立项申请',status:'active',time:new Date().toISOString().slice(0,10),op:$('#np-pi').value},
+             {name:'伦理审查',status:'pending',time:'—',op:'—'},
+             {name:'中期检查',status:'pending',time:'—',op:'—'},
+             {name:'结题验收',status:'pending',time:'—',op:'—'}],
+      logs:[{time:new Date().toISOString().slice(0,16).replace('T',' '),user:$('#np-pi').value,act:'立项申请提交',note:'新建项目'}] });
+    closeModal(); renderProjects(); toast('项目已创建：'+code); return;
+  }
+  if (a === 'proj-detail'){ renderProjectDetail(el.dataset.code); return; }
+  if (a === 'approval'){ renderApproval(el.dataset.code); return; }
+  if (a === 'approval-do'){
+    const p = projects.find(x=>x.code===el.dataset.code);
+    const to = el.dataset.to; const note = $('#approval-note')?.value || '';
+    if(to==='通过' || to==='提交'){
+      p.status = to==='通过' ? '进行中' : '进行中';
+      const node = p.nodes.find(n=>n.status==='active'); if(node){ node.status='done'; node.time=new Date().toISOString().slice(0,10);}
+      const nx = p.nodes.find(n=>n.status==='pending'); if(nx){ nx.status='active'; }
+      if(to==='通过' && !nx) p.status='已结题';
+    } else { p.status='已驳回'; const node=p.nodes.find(n=>n.status==='active'); if(node) node.status='reject'; }
+    p.logs.unshift({ time:new Date().toISOString().slice(0,16).replace('T',' '), user:'科研处-李娜', act:'审批'+to, note:note||'（无意见）' });
+    closeModal(); renderApp(); toast('已'+to+'：'+p.code); return;
+  }
+
+  // 文件
+  if (a === 'file-proj'){ fileProjFilter = el.dataset.p; renderFiles(); return; }
+  if (a === 'file-history'){ renderFileHistory(el.dataset.id); return; }
+  if (a === 'file-upload'){ renderFileUpload(); return; }
+  if (a === 'do-upload'){
+    const proj = $('#up-proj').value; const name = $('#up-name').value||'未命名文件.docx';
+    const f = fileFolders.find(x=>x.project===proj);
+    if(f){ const id='f'+Date.now(); f.files.unshift({id, name, size:'—', owner:'张伟', time:new Date().toISOString().slice(0,10),
+      versions:[{v:'v1',time:new Date().toISOString().slice(0,10),owner:'张伟',note:'上传'}], }); }
+    closeModal(); renderFiles(); toast('文件已上传至 '+proj); return;
+  }
+
+  // 人员权限
+  if (a === 'freeze'){ renderFreeze(el.dataset.name); return; }
+  if (a === 'do-freeze'){
+    const u = users.find(x=>x.name===el.dataset.name);
+    u.status = u.status==='在职' ? '冻结' : '在职';
+    closeModal(); renderUsers(); toast(u.name+' 权限已'+(u.status==='冻结'?'冻结，数据已留存归档':'恢复')); return;
+  }
+  if (a === 'user-perm'){ renderUserPerm(el.dataset.name); return; }
+
+  // 经费台账筛选
+  if (a === 'ledger-dept'){ ledgerFilter.dept = el.dataset.d; state.pages.ledger=1; renderFundLedger(); return; }
+  if (a === 'ledger-status'){ ledgerFilter.status = el.dataset.s; state.pages.ledger=1; renderFundLedger(); return; }
+  // 审计筛选
+  if (a === 'audit-filter'){ auditFilter = el.dataset.t; state.pages.audit=1; renderFundAudit(); return; }
+  // 风险详情
+  if (a === 'risk-detail'){ renderRiskDetail(el.dataset.code); return; }
+
+  // 对账标记
+  if (a === 'do-reconcile'){
+    const d = reconcile.find(x=>x.no===el.dataset.no); if(d) d.status='已对账';
+    renderFinanceReconcile(); toast('单据 '+d.no+' 已对账'); return;
+  }
+
+  // 导出（模拟弹窗提示）
+  if (a === 'export'){ toast('已生成「'+el.dataset.name+'」导出文件（演示）'); return; }
+
+  // 分页
+  if (a === 'page-prev' || a === 'page-next'){
+    const key = el.dataset.key; const cur = state.pages[key]||1;
+    state.pages[key] = a==='page-prev' ? cur-1 : cur+1;
+    if(key==='projects') renderProjects();
+    else if(key==='ledger') renderFundLedger();
+    else if(key==='audit') renderFundAudit();
+    return;
+  }
+});
+
+/* ----------------------- 10. 启动 ----------------------- */
+renderLogin();
+</script>
+</body>
+</html>
